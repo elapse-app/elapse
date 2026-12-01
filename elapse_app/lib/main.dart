@@ -25,6 +25,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'firebase_options.dart';
 import 'package:firebase_remote_config/firebase_remote_config.dart';
 import 'package:elapse_app/classes/Miscellaneous/remote_config.dart';
+import 'package:elapse_app/classes/Filters/season.dart';
 import 'package:elapse_app/database/database_helper.dart';
 
 final GlobalKey<SetupGateState> setupGateKey = GlobalKey<SetupGateState>();
@@ -32,6 +33,15 @@ final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 final RouteObserver<ModalRoute<void>> routeObserver = RouteObserver<ModalRoute<void>>();
 late SharedPreferences prefs;
 late PackageInfo appInfo;
+
+/// Rebuilds the root [SetupGate] for the current prefs (the app once set up,
+/// the welcome flow otherwise) and pops every route above it. Flows that
+/// finish or reset setup must use this rather than replacing the route stack:
+/// the root route is the only SetupGate that [setupGateKey] points at.
+void returnToSetupGate() {
+  setupGateKey.currentState?.reloadApp();
+  navigatorKey.currentState?.popUntil((route) => route.isFirst);
+}
 
 @pragma('vm:entry-point')
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
@@ -52,6 +62,7 @@ void main() async {
   );
 
   await FirebaseRemoteConfigService().initialize();
+  loadSeasons(FirebaseRemoteConfigService().getString(FirebaseRemoteConfigKeys.seasonsKey));
 
   prefs = await SharedPreferences.getInstance();
 
@@ -277,6 +288,10 @@ class SetupGateState extends State<SetupGate> {
         initializeTournamentMode();
         _lastTournamentMode = isTournamentMode;
         _rebuildScreens();
+      } else {
+        // Signed out or deleted: start the next setup on fresh screens.
+        _screens = [];
+        selectedIndex = 0;
       }
     });
   }

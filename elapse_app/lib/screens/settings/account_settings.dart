@@ -12,7 +12,6 @@ import '../../classes/Users/user.dart';
 import '../../extras/auth.dart';
 import '../../extras/database.dart';
 import '../../main.dart';
-import '../../setup/welcome/first_page.dart';
 import '../widgets/app_bar.dart';
 import '../widgets/long_button.dart';
 import '../widgets/rounded_top.dart';
@@ -307,15 +306,11 @@ class _AccountSettingsState extends State<AccountSettings> {
                           TextButton(
                               child: Text("Sign out", style: TextStyle(color: Theme.of(context).colorScheme.error)),
                               onPressed: () async {
-                                Navigator.pushAndRemoveUntil(
-                                  context,
-                                  MaterialPageRoute(builder: (context) => const FirstSetupPage()),
-                                  ((_) => false),
-                                );
+                                clearPrefs();
+                                returnToSetupGate();
                                 try {
                                   await FirebaseAuth.instance.signOut();
                                 } catch (_) {}
-                                clearPrefs();
                               })
                         ],
                         actionsPadding: const EdgeInsets.only(bottom: 8, right: 16),
@@ -474,17 +469,13 @@ class _AccountSettingsState extends State<AccountSettings> {
                                                 });
                                                 return;
                                               }
-                                              Navigator.pushAndRemoveUntil(
-                                                context,
-                                                MaterialPageRoute(builder: (context) => const FirstSetupPage()),
-                                                ((_) => false),
-                                              );
+                                              clearPrefs();
+                                              returnToSetupGate();
                                               Database database = Database();
                                               database.deleteCurrentUser();
                                               try {
                                                 await user.delete();
                                               } catch (_) {}
-                                              clearPrefs();
                                             },
                                           ),
                                         ],

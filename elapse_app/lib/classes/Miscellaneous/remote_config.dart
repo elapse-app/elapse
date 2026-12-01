@@ -19,6 +19,8 @@ class FirebaseRemoteConfigService {
 
   bool getBool(String key) => _remoteConfig.getBool(key);
 
+  String getString(String key) => _remoteConfig.getString(key);
+
   Future<void> _setConfigSettings() async => _remoteConfig.setConfigSettings(
         RemoteConfigSettings(
           fetchTimeout: const Duration(minutes: 1),
@@ -29,6 +31,7 @@ class FirebaseRemoteConfigService {
   Future<void> _setDefaults() async => _remoteConfig.setDefaults(
         const {
           FirebaseRemoteConfigKeys.vexDexStatusKey: true,
+          FirebaseRemoteConfigKeys.seasonsKey: '',
         },
       );
 
@@ -54,4 +57,6 @@ final vexDexStatus = FirebaseRemoteConfigService()
 
 class FirebaseRemoteConfigKeys {
   static const String vexDexStatusKey = 'isVDAWorking';
+  /// JSON array of seasons, published by .github/workflows/sync-seasons.yml.
+  static const String seasonsKey = 'seasons';
 }

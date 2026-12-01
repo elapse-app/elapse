@@ -145,25 +145,7 @@ class _CompleteSetupPageState extends State<CompleteSetupPage> {
                           gradient: true,
                           onPressed: () async {
                             await prefs.setBool("isSetUp", true);
-                            Navigator.of(context).pushAndRemoveUntil(
-                              PageRouteBuilder(
-                                pageBuilder: (context, animation, secondaryAnimation) =>
-                                    const SetupGate(),
-                                transitionsBuilder:
-                                    (context, animation, secondaryAnimation, child) {
-                                  final curved = CurvedAnimation(
-                                    parent: animation,
-                                    curve: Curves.easeInOut,
-                                  );
-                                  return FadeTransition(
-                                    opacity: curved,
-                                    child: child,
-                                  );
-                                },
-                              ),
-                              (route) => false,
-                            );
-                          },
+                            returnToSetupGate();                          },
                           text: "Take me to the app"),
                       SizedBox(
                         height: 38,
