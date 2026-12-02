@@ -1,40 +1,33 @@
-import 'dart:convert';
-
 import 'package:elapse_app/aesthetics/color_pallete.dart';
 import 'package:elapse_app/aesthetics/color_schemes.dart';
-import 'package:elapse_app/classes/Team/team.dart';
+import 'package:elapse_app/classes/Tournament/division.dart';
 import 'package:elapse_app/classes/Tournament/game.dart';
 import 'package:elapse_app/classes/Tournament/tournament.dart';
 import 'package:elapse_app/extras/twelve_hour.dart';
-import 'package:elapse_app/main.dart';
+import 'package:elapse_app/providers/tournament_scope.dart';
 import 'package:elapse_app/screens/tournament/pages/rankings/rankings_widget.dart';
 import 'package:elapse_app/screens/widgets/app_bar.dart';
 import 'package:elapse_app/screens/widgets/rounded_top.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
 
-class GameScreen extends StatefulWidget {
+class GameScreen extends StatelessWidget {
   const GameScreen({
     super.key,
     required this.game,
+    required this.tournament,
+    required this.division,
   });
 
   final Game game;
-
-  @override
-  State<GameScreen> createState() => _GameScreenState();
-}
-
-class _GameScreenState extends State<GameScreen> {
-  List<Team> teams = [];
-  void initState() {
-    super.initState();
-    Tournament tournament = loadTournament(prefs.getString("recently-opened-tournament"));
-    teams = tournament.teams;
-  }
+  final Tournament tournament;
+  final Division division;
 
   @override
   Widget build(BuildContext context) {
+    final teams = tournament.teams;
+    final teamStats = division.teamStats;
     ColorPallete colorPallete;
     if (Theme.of(context).colorScheme.brightness == Brightness.dark) {
       colorPallete = darkPallete;
@@ -42,20 +35,21 @@ class _GameScreenState extends State<GameScreen> {
       colorPallete = lightPallete;
     }
     String time = "No Time";
-    if (widget.game.startedTime != null) {
-      time = DateFormat.Hm().format(widget.game.startedTime!.toLocal());
+    if (game.scheduledTime != null) {
+      time = DateFormat.Hm().format(game.scheduledTime!.toLocal());
     }
-    if (widget.game.scheduledTime != null) {
-      time = DateFormat.Hm().format(widget.game.scheduledTime!.toLocal());
+    if (game.startedTime != null) {
+      time = DateFormat.Hm().format(game.startedTime!.toLocal());
     }
 
     String status = "Not played";
-    if ((widget.game.redScore != 0 && widget.game.blueScore != 0) || widget.game.startedTime != null) {
+    if (((game.redScore ?? 0) != 0 && (game.blueScore ?? 0) != 0) || game.startedTime != null) {
       status = "Played";
     }
 
     Widget gameText;
-    if (widget.game.gameName.substring(0, 1) == "R") {
+    final gameName = game.gameName;
+    if (gameName.startsWith("R") && gameName.length >= 4) {
       gameText = Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
         const Text("R",
             style: TextStyle(
@@ -70,7 +64,7 @@ class _GameScreenState extends State<GameScreen> {
               letterSpacing: -1,
               fontWeight: FontWeight.w500,
             )),
-        Text(widget.game.gameName.substring(3, 4),
+        Text(gameName.substring(3, 4),
             style: const TextStyle(
               fontSize: 64,
               height: 1,
@@ -78,7 +72,7 @@ class _GameScreenState extends State<GameScreen> {
             ))
       ]);
     } else {
-      gameText = Text(widget.game.gameName,
+      gameText = Text(gameName,
           style: const TextStyle(
             fontSize: 64,
             height: 1,
@@ -88,12 +82,14 @@ class _GameScreenState extends State<GameScreen> {
 
     Color gameColor = Theme.of(context).colorScheme.tertiary;
 
-    if ((widget.game.redScore ?? 0) > (widget.game.blueScore ?? 0)) {
+    if ((game.redScore ?? 0) > (game.blueScore ?? 0)) {
       gameColor = colorPallete.redAllianceBackground;
-    } else if ((widget.game.redScore ?? 0) < (widget.game.blueScore ?? 0)) {
+    } else if ((game.redScore ?? 0) < (game.blueScore ?? 0)) {
       gameColor = colorPallete.blueAllianceBackground;
     }
-    return Scaffold(
+    return Provider<TournamentScope>.value(
+      value: TournamentScope(tournament: tournament, division: division),
+      child: Scaffold(
       body: CustomScrollView(
         slivers: [
           ElapseAppBar(
@@ -145,7 +141,7 @@ class _GameScreenState extends State<GameScreen> {
                             ),
                             Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
                               const Text("Field", style: TextStyle(fontSize: 24, height: 1)),
-                              Text(widget.game.fieldName ?? "",
+                              Text(game.fieldName ?? "",
                                   style: const TextStyle(fontSize: 24, height: 1, fontWeight: FontWeight.w500))
                             ])
                           ],
@@ -171,7 +167,7 @@ class _GameScreenState extends State<GameScreen> {
                               fontWeight: FontWeight.w500,
                             ),
                           ),
-                          Text(widget.game.redScore?.toString() ?? "",
+                          Text(game.redScore?.toString() ?? "",
                               style: TextStyle(
                                   fontSize: 32,
                                   height: 1,
@@ -182,15 +178,18 @@ class _GameScreenState extends State<GameScreen> {
                       const SizedBox(
                         height: 8,
                       ),
-                      Column(
-                        children: widget.game.redAlliancePreview!.map(
-                          (e) {
-                            {
-                              String teamName = "";
-                              for (Team team in teams) {
-                                if (team.id == e.teamID) {
-                                  teamName = team.teamName ?? "";
-                                }
+                      if (game.redAlliancePreview != null)
+                        Column(
+                          children: game.redAlliancePreview!.map(
+                            (e) {
+                              final teamName = teams.where((t) => t.id == e.teamID).firstOrNull?.teamName ?? "";
+                              final stats = teamStats?[e.teamID];
+                              if (stats == null) {
+                                return EmptyRanking(
+                                  teamName: e.teamNumber,
+                                  teamID: e.teamID,
+                                  allianceColor: colorPallete.redAllianceText,
+                                );
                               }
                               return Column(
                                 children: [
@@ -198,6 +197,7 @@ class _GameScreenState extends State<GameScreen> {
                                       teamID: e.teamID,
                                       teamNumber: e.teamNumber,
                                       teamName: teamName,
+                                      stats: stats,
                                       allianceColor: colorPallete.redAllianceText),
                                   Divider(
                                     color: Theme.of(context).colorScheme.surfaceDim,
@@ -205,10 +205,9 @@ class _GameScreenState extends State<GameScreen> {
                                   )
                                 ],
                               );
-                            }
-                          },
-                        ).toList(),
-                      ),
+                            },
+                          ).toList(),
+                        ),
                     ],
                   ),
                 ),
@@ -229,7 +228,7 @@ class _GameScreenState extends State<GameScreen> {
                               fontWeight: FontWeight.w500,
                             ),
                           ),
-                          Text(widget.game.blueScore?.toString() ?? "",
+                          Text(game.blueScore?.toString() ?? "",
                               style: TextStyle(
                                   fontSize: 32,
                                   height: 1,
@@ -240,15 +239,18 @@ class _GameScreenState extends State<GameScreen> {
                       SizedBox(
                         height: 20,
                       ),
-                      Column(
-                        children: widget.game.blueAlliancePreview!.map(
-                          (e) {
-                            {
-                              String teamName = "";
-                              for (Team team in teams) {
-                                if (team.id == e.teamID) {
-                                  teamName = team.teamName ?? "";
-                                }
+                      if (game.blueAlliancePreview != null)
+                        Column(
+                          children: game.blueAlliancePreview!.map(
+                            (e) {
+                              final teamName = teams.where((t) => t.id == e.teamID).firstOrNull?.teamName ?? "";
+                              final stats = teamStats?[e.teamID];
+                              if (stats == null) {
+                                return EmptyRanking(
+                                  teamName: e.teamNumber,
+                                  teamID: e.teamID,
+                                  allianceColor: colorPallete.blueAllianceText,
+                                );
                               }
                               return Column(
                                 children: [
@@ -256,6 +258,7 @@ class _GameScreenState extends State<GameScreen> {
                                       teamID: e.teamID,
                                       teamNumber: e.teamNumber,
                                       teamName: teamName,
+                                      stats: stats,
                                       allianceColor: colorPallete.blueAllianceText),
                                   Divider(
                                     color: Theme.of(context).colorScheme.surfaceDim,
@@ -263,13 +266,9 @@ class _GameScreenState extends State<GameScreen> {
                                   )
                                 ],
                               );
-                            }
-                          },
-                        ).toList(),
-                      ),
-                      Row(
-                        children: [Text("")],
-                      )
+                            },
+                          ).toList(),
+                        ),
                     ],
                   ),
                 )
@@ -278,6 +277,7 @@ class _GameScreenState extends State<GameScreen> {
           ),
         ],
       ),
+    ),
     );
   }
 }

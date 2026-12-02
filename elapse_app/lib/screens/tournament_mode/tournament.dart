@@ -1,6 +1,8 @@
-import 'package:elapse_app/classes/Tournament/division.dart';
+import 'dart:async';
+
 import 'package:elapse_app/classes/Tournament/tournament.dart';
 import 'package:elapse_app/screens/tournament/pages/main/loaded.dart';
+import 'package:elapse_app/screens/widgets/elapse_loading_indicator.dart';
 import 'package:elapse_app/screens/widgets/rounded_top.dart';
 import 'package:flutter/material.dart';
 
@@ -18,26 +20,61 @@ class TMTournamentScreen extends StatefulWidget {
 }
 
 class _TMTournamentScreenState extends State<TMTournamentScreen> {
-  Future<Tournament>? tournament;
-  int selectedIndex = 0;
-
-  Division? division;
-
-  List<String> titles = ["Schedule", "Rankings", "Skills", "Info"];
+  StreamSubscription<Tournament>? _subscription;
+  Tournament? _tournament;
+  Object? _error;
+  bool _done = false;
 
   @override
   void initState() {
     super.initState();
-    tournament = TMTournamentDetails(widget.tournamentID, forceRefresh: true);
+    final stream = streamTMTournamentDetails(widget.tournamentID);
+
+    _subscription = stream.listen(
+      (tournament) {
+        if (mounted) setState(() => _tournament = tournament);
+      },
+      onError: (error) {
+        if (mounted) setState(() => _error = error);
+      },
+      onDone: () {
+        if (mounted) setState(() => _done = true);
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _subscription?.cancel();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder(
-      future: tournament,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return Scaffold(
+    if (_tournament != null) {
+      return TournamentLoadedScreen(
+        tournamentId: widget.tournamentID,
+        tournament: _tournament!,
+        isFullyLoaded: _done,
+        isPreview: widget.isPreview,
+      );
+    } else if (_error != null) {
+      return Scaffold(
+        backgroundColor: Theme.of(context).colorScheme.surface,
+        body: Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.error_outline, size: 48, color: Theme.of(context).colorScheme.error),
+              const SizedBox(height: 16),
+              Text("Failed to load tournament details",
+                  style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            ],
+          ),
+        ),
+      );
+    } else {
+      return Scaffold(
             backgroundColor: Theme.of(context).colorScheme.surface,
             body: CustomScrollView(
               slivers: [
@@ -46,7 +83,6 @@ class _TMTournamentScreenState extends State<TMTournamentScreen> {
                   expandedHeight: 125,
                   centerTitle: false,
                   backgroundColor: Theme.of(context).colorScheme.primary,
-                  
                 ),
                 SliverPersistentHeader(
                     pinned: true,
@@ -92,37 +128,16 @@ class _TMTournamentScreenState extends State<TMTournamentScreen> {
                       ),
                     )),
                 SliverToBoxAdapter(
-                  child: Container(
-                    child: Column(
-                      children: const [
-                        SizedBox(
-                          height: 50,
-                        ),
-                        Center(
-                          child: CircularProgressIndicator(),
-                        ),
-                      ],
-                    ),
+                  child: ElapseLoadingIndicator(
+                    message: "Loading tournament",
+                    size: LoadingSize.section,
+                    icon: Icons.emoji_events_outlined,
                   ),
                 ),
               ],
             ),
           );
-        } else if (snapshot.hasData) {
-          return TournamentLoadedScreen(
-            tournament: snapshot.data as Tournament,
-            isPreview: widget.isPreview,
-          );
-        } else {
-          print(snapshot.error.toString());
-          print(snapshot.error.toString());
-          debugPrintStack(stackTrace: snapshot.stackTrace);
-          return const Center(
-            child: Text("Failed to load tournament details"),
-          );
-        }
-      },
-    );
+    }
   }
 
   Widget _buildIconButton(BuildContext context, IconData icon, int index) {

@@ -7,7 +7,7 @@ import 'package:elapse_app/classes/Miscellaneous/location.dart';
 import 'package:elapse_app/classes/ScoutSheet/scoutSheetUi.dart';
 import 'package:elapse_app/classes/Team/team.dart';
 import 'package:elapse_app/classes/Team/teamPreview.dart';
-import 'package:elapse_app/classes/Team/vdaStats.dart';
+import 'package:elapse_app/classes/Team/vexDexStats.dart';
 import 'package:elapse_app/classes/Team/world_skills.dart';
 import 'package:elapse_app/classes/Tournament/award.dart';
 import 'package:elapse_app/classes/Tournament/tournament.dart';
@@ -61,8 +61,8 @@ class _TeamScreenState extends State<TeamScreen> {
 
   Future<Tournament>? tournament;
   Future<Team>? team;
-  Future<VDAStats?>? teamStats;
-  Future<WorldSkillsStats>? skillsStats;
+  Future<VexDexStats?>? teamStats;
+  Future<WorldSkillsStats?>? skillsStats;
   Future<List<TournamentPreview>>? teamTournaments;
   Future<List<Award>>? teamAwards;
   Future<DocumentSnapshot<Object?>?>? scoutSheet;
@@ -79,25 +79,29 @@ class _TeamScreenState extends State<TeamScreen> {
     displaySave = true;
     team = fetchTeam(widget.teamID).then(
       (value) {
-        setState(() {
-          teamSave.location = value.location;
-          teamSave.teamName = value.teamName;
-          locationLoaded = true;
-        });
+        if (mounted) {
+          setState(() {
+            teamSave.location = value.location;
+            teamSave.teamName = value.teamName;
+            locationLoaded = true;
+          });
+        }
         return value;
       },
     );
     season = seasons[0];
-    teamStats = getTrueSkillDataForTeam(season.vrcId, widget.teamNumber);
+    teamStats = getVexDexTeamByNumber(season.vrcId, widget.teamNumber);
     skillsStats = getWorldSkillsForTeam(season.vrcId, widget.teamID);
     teamAwards = getAwards(widget.teamID, season.vrcId);
 
     teamTournaments = fetchTeamTournaments(widget.teamID, season.vrcId).then(
       (value) {
         if (value.isNotEmpty && teamGroupID.isNotEmpty) {
-          setState(() {
-            selectedTournament = value[0];
-          });
+          if (mounted) {
+            setState(() {
+              selectedTournament = value[0];
+            });
+          }
           scoutSheet =
               database.getTeamScoutSheetInfo(teamGroupID, widget.teamID.toString(), value[0].id.toString()).then(
             (value) {
@@ -105,22 +109,26 @@ class _TeamScreenState extends State<TeamScreen> {
                 print(value.data());
                 Map<String, dynamic> sheet = value.data() as Map<String, dynamic>;
                 Map<String, dynamic> specs = sheet["properties"]["Specs"];
-                setState(() {
-                  scoutsheetID = value.id;
-                  scoutSheetStateIndex = 1;
-                  activeScoutSheet = ScoutSheetUI(
-                      intakeType: specs["intakeType"] ?? "",
-                      numMotors: specs["numMotors"] ?? "",
-                      RPM: specs["RPM"] ?? "",
-                      otherNotes: specs["otherNotes"] ?? "",
-                      photos: specs["photos"] ?? [],
-                      autonNotes: specs["numMotors"] ?? "");
-                });
+                if (mounted) {
+                  setState(() {
+                    scoutsheetID = value.id;
+                    scoutSheetStateIndex = 1;
+                    activeScoutSheet = ScoutSheetUI(
+                        intakeType: specs["intakeType"] ?? "",
+                        numMotors: specs["numMotors"] ?? "",
+                        RPM: specs["RPM"] ?? "",
+                        otherNotes: specs["otherNotes"] ?? "",
+                        photos: specs["photos"] ?? [],
+                        autonNotes: specs["numMotors"] ?? "");
+                  });
+                }
                 return value;
               } else {
-                setState(() {
-                  scoutSheetStateIndex = 0;
-                });
+                if (mounted) {
+                  setState(() {
+                    scoutSheetStateIndex = 0;
+                  });
+                }
               }
               return null;
             },
@@ -539,7 +547,7 @@ class _TeamScreenState extends State<TeamScreen> {
                     setState(() {
                       season = updated;
                       skillsStats = getWorldSkillsForTeam(season.vrcId, widget.teamID);
-                      teamStats = getTrueSkillDataForTeam(season.vrcId, widget.teamNumber);
+                      teamStats = getVexDexTeamByNumber(season.vrcId, widget.teamNumber);
                       teamTournaments = fetchTeamTournaments(widget.teamID, season.vrcId);
                       teamAwards = getAwards(widget.teamID, season.vrcId);
                     });
@@ -548,7 +556,7 @@ class _TeamScreenState extends State<TeamScreen> {
                     const Icon(Icons.event_note),
                     const SizedBox(width: 4),
                     Text(
-                      season.name.substring(10),
+                      season.name.length > 10 ? season.name.substring(10) : season.name,
                       style: const TextStyle(fontSize: 16),
                     ),
                     const Icon(Icons.arrow_right)

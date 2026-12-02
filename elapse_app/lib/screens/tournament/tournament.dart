@@ -1,11 +1,9 @@
-import 'dart:convert';
+import 'dart:async';
 
-import 'package:elapse_app/classes/Tournament/division.dart';
 import 'package:elapse_app/classes/Tournament/tournament.dart';
 import 'package:elapse_app/screens/tournament/pages/main/loaded.dart';
 import 'package:elapse_app/screens/tournament/pages/main/loading.dart';
 import 'package:flutter/material.dart';
-import 'package:elapse_app/main.dart';
 
 class TournamentScreen extends StatefulWidget {
   final int tournamentID;
@@ -23,52 +21,67 @@ class TournamentScreen extends StatefulWidget {
 }
 
 class _TournamentScreenState extends State<TournamentScreen> {
-  Future<Tournament>? tournament;
-  Future<List<dynamic>>? tournamentAndPrefs;
-  int selectedIndex = 0;
-
-  Division? division;
-
-  List<String> titles = ["Schedule", "Rankings", "Skills", "Info"];
+  late Stream<Tournament> _tournamentStream;
+  StreamSubscription<Tournament>? _subscription;
+  Tournament? _tournament;
+  Object? _error;
+  bool _done = false;
 
   @override
   void initState() {
     super.initState();
 
     if (widget.tournamentFuture != null) {
-      tournament = widget.tournamentFuture;
+      _tournamentStream = widget.tournamentFuture!.asStream();
     } else {
-      tournament = getTournamentDetails(widget.tournamentID);
+      _tournamentStream = streamTMTournamentDetails(widget.tournamentID);
     }
+
+    _subscription = _tournamentStream.listen(
+      (tournament) {
+        if (mounted) setState(() => _tournament = tournament);
+      },
+      onError: (error) {
+        if (mounted) setState(() => _error = error);
+      },
+      onDone: () {
+        if (mounted) setState(() => _done = true);
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _subscription?.cancel();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder(
-      future: tournament,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const TournamentLoadingScreen();
-        } else if (snapshot.hasData) {
-          Tournament tournament = snapshot.data! as Tournament;
-          prefs.setString(
-              "recently-opened-tournament", jsonEncode(tournament.toJson()));
-          return TournamentLoadedScreen(
-            tournament: tournament,
-            isPreview: widget.isPreview,
-          );
-        } else if (snapshot.hasError) {
-          print(snapshot.error);
-          return const Center(
-            child: Text("Failed to load tournament details"),
-          );
-        } else {
-          print(snapshot.connectionState);
-          return const Center(
-            child: Text("Failed to load tournament details"),
-          );
-        }
-      },
-    );
+    if (_tournament != null) {
+      return TournamentLoadedScreen(
+        tournamentId: widget.tournamentID,
+        tournament: _tournament!,
+        isFullyLoaded: _done,
+        isPreview: widget.isPreview,
+      );
+    } else if (_error != null) {
+      return Scaffold(
+        backgroundColor: Theme.of(context).colorScheme.surface,
+        body: Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.error_outline, size: 48, color: Theme.of(context).colorScheme.error),
+              const SizedBox(height: 16),
+              Text("Failed to load tournament details",
+                  style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            ],
+          ),
+        ),
+      );
+    } else {
+      return const TournamentLoadingScreen();
+    }
   }
 }

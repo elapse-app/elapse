@@ -1,22 +1,44 @@
 import 'package:elapse_app/classes/Miscellaneous/location.dart';
-import 'package:elapse_app/classes/Tournament/award.dart';
 import 'package:elapse_app/classes/Tournament/tournament.dart';
 import 'package:elapse_app/screens/tournament/pages/info/all_teams.dart';
 import 'package:elapse_app/screens/tournament/pages/info/award_widget.dart';
+import 'package:elapse_app/screens/widgets/elapse_loading_indicator.dart';
 import 'package:flutter/material.dart';
 import 'package:maps_launcher/maps_launcher.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:intl/intl.dart';
 import 'package:http/http.dart' as http;
 
-class InfoPage extends StatelessWidget {
-  const InfoPage({super.key, required this.tournament, required this.awards});
+class InfoPage extends StatefulWidget {
+  const InfoPage({super.key, required this.tournament, this.isFullyLoaded = false});
   final Tournament tournament;
-  final List<Award> awards;
+  final bool isFullyLoaded;
+
+  @override
+  State<InfoPage> createState() => _InfoPageState();
+}
+
+class _InfoPageState extends State<InfoPage> {
+  late Future<bool> _livestream;
+
+  @override
+  void initState() {
+    super.initState();
+    _livestream = hasLivestream(widget.tournament.sku);
+  }
+
+  @override
+  void didUpdateWidget(covariant InfoPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.tournament.sku != widget.tournament.sku) {
+      _livestream = hasLivestream(widget.tournament.sku);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    Future<bool> livestream = hasLivestream(tournament.sku);
+    final tournament = widget.tournament;
+    final awards = tournament.awards;
 
     final String tournamentName = tournament.name;
     final Location location = tournament.location;
@@ -54,10 +76,10 @@ class InfoPage extends StatelessWidget {
                         foregroundColor: Theme.of(context).colorScheme.secondary,
                         padding: EdgeInsets.only(right: 10, bottom: 10)),
                     onPressed: () {
-                      launchUrl(Uri.https("www.robotevents.com",
+                      launchUrl(Uri.https("events.vex.com",
                           "/robot-competitions/vex-robotics-competition/${tournament.sku}.html"));
                     },
-                    child: const Text("View on RobotEvents"),
+                    child: const Text("View on VEX Events"),
                   ),
                   const SizedBox(
                     height: 20,
@@ -131,7 +153,7 @@ class InfoPage extends StatelessWidget {
                     ],
                   ),
                   FutureBuilder(
-                      future: livestream,
+                      future: _livestream,
                       builder: (context, snapshot) {
                         if (snapshot.hasError) {
                           return Container();
@@ -140,15 +162,7 @@ class InfoPage extends StatelessWidget {
                           case ConnectionState.none:
                           case ConnectionState.waiting:
                           case ConnectionState.active:
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.center,
-                              children: [
-                                const SizedBox(
-                                  height: 45,
-                                ),
-                                const CircularProgressIndicator(),
-                              ],
-                            );
+                            return const SizedBox.shrink();
                           case ConnectionState.done:
                             if (snapshot.data as bool) {
                               return Column(
@@ -162,7 +176,7 @@ class InfoPage extends StatelessWidget {
                                         padding: const EdgeInsets.only(right: 10, bottom: 10)),
                                     onPressed: () {
                                       launchUrl(Uri.parse(
-                                          "https://www.robotevents.com/robot-competitions/vex-robotics-competition/${tournament.sku}.html#webcast"));
+                                          "https://events.vex.com/robot-competitions/vex-robotics-competition/${tournament.sku}.html#webcast"));
                                     },
                                     icon: const Icon(Icons.live_tv),
                                     label: const Text(
@@ -190,6 +204,7 @@ class InfoPage extends StatelessWidget {
                     MaterialPageRoute(
                         builder: (context) => AllTeams(
                               tournament: tournament,
+                              isFullyLoaded: widget.isFullyLoaded,
                             )));
               },
               child: Container(
@@ -212,29 +227,34 @@ class InfoPage extends StatelessWidget {
             const SizedBox(
               height: 25,
             ),
-            Container(
-              width: double.infinity,
-              decoration:
-                  BoxDecoration(color: Theme.of(context).colorScheme.tertiary, borderRadius: BorderRadius.circular(18)),
-              padding: EdgeInsets.all(18),
-              child: Column(
-                children: [
-                  const Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text("Awards", style: TextStyle(fontSize: 24)),
-                      // Icon(Icons.arrow_forward)
-                    ],
-                  ),
-                  SizedBox(
-                    height: 15,
-                  ),
-                  Column(
-                    children: awards.map((award) => AwardWidget(award: award)).toList(),
-                  )
-                ],
+            if (awards.isNotEmpty)
+              Container(
+                width: double.infinity,
+                decoration:
+                    BoxDecoration(color: Theme.of(context).colorScheme.tertiary, borderRadius: BorderRadius.circular(18)),
+                padding: EdgeInsets.all(18),
+                child: Column(
+                  children: [
+                    const Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text("Awards", style: TextStyle(fontSize: 24)),
+                      ],
+                    ),
+                    SizedBox(
+                      height: 15,
+                    ),
+                    Column(
+                      children: List.generate(awards.length, (index) => AwardWidget(award: awards[index])),
+                    )
+                  ],
+                ),
+              )
+            else if (!widget.isFullyLoaded)
+              const ElapseLoadingIndicator(
+                message: "Loading awards",
+                size: LoadingSize.section,
               ),
-            ),
             SizedBox(
               height: 50,
             ),
@@ -247,7 +267,7 @@ class InfoPage extends StatelessWidget {
 
 Future<bool> hasLivestream(String sku) async {
   final response = await http
-      .get(Uri.parse("https://www.robotevents.com/robot-competitions/vex-robotics-competition/$sku.html#general-info"));
+      .get(Uri.parse("https://events.vex.com/robot-competitions/vex-robotics-competition/$sku.html#general-info"));
   print(response.body.contains("<h4>Webcast</h4>"));
   return response.body.contains("<h4>Webcast</h4>");
 }

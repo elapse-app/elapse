@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:elapse_app/classes/Team/team.dart';
+import 'package:elapse_app/screens/widgets/elapse_loading_indicator.dart';
 import 'package:elapse_app/screens/widgets/rounded_top.dart';
 import 'package:elapse_app/screens/widgets/team_widget.dart';
 import 'package:flutter/material.dart';
@@ -8,7 +9,7 @@ import 'package:collection/collection.dart';
 
 import '../../../../classes/Filters/gradeLevel.dart';
 import '../../../../classes/Team/teamPreview.dart';
-import '../../../../classes/Team/vdaStats.dart';
+import '../../../../classes/Team/vexDexStats.dart';
 import '../../../../classes/Team/world_skills.dart';
 import '../../../../classes/Tournament/tournament.dart';
 import '../../../../main.dart';
@@ -16,9 +17,10 @@ import '../../../explore/worldRankings/world_rankings_filter.dart';
 import '../../../widgets/app_bar.dart';
 
 class AllTeams extends StatefulWidget {
-  const AllTeams({super.key, required this.tournament});
+  const AllTeams({super.key, required this.tournament, this.isFullyLoaded = false});
 
   final Tournament tournament;
+  final bool isFullyLoaded;
 
   @override
   State<AllTeams> createState() => _AllTeamsState();
@@ -38,15 +40,15 @@ class _AllTeamsState extends State<AllTeams> {
   ];
   double _fadeStart = 0, _fadeEnd = 1;
 
-  late Future<List<WorldSkillsStats>> skillsStats;
+  Future<List<WorldSkillsStats>>? skillsStats;
   List<WorldSkillsStats>? loadedSkills;
-  late Future<List<VDAStats>> vdaStats;
-  List<VDAStats>? loadedVDA;
+  Future<Map<String, VexDexStats>>? vexDexStatsFuture;
+  Map<String, VexDexStats>? loadedVexDex;
 
   WorldRankingsFilter filter = WorldRankingsFilter();
 
   late bool inTM;
-  late Tournament? tmTournament;
+  Tournament? tmTournament;
   late List<TeamPreview> savedTeams;
   late List<TeamPreview> picklistTeams;
   late List<TeamPreview> scoutedTeams;
@@ -54,23 +56,31 @@ class _AllTeamsState extends State<AllTeams> {
   @override
   void initState() {
     super.initState();
+    final tournament = widget.tournament;
 
     skillsStats =
-        getWorldSkillsRankings(widget.tournament.seasonID, getGradeLevel(prefs.getString("defaultGrade"))).then((data) {
-      setState(() {
-        loadedSkills = data;
-      });
+        getWorldSkillsRankings(tournament.seasonID, getGradeLevel(prefs.getString("defaultGrade"))).then((data) {
+      if (mounted) {
+        setState(() {
+          loadedSkills = data;
+        });
+      }
       return data;
     });
-    vdaStats = getTrueSkillData(widget.tournament.seasonID).then((data) {
-      setState(() {
-        loadedVDA = data;
-      });
+    vexDexStatsFuture = getVexDexTeamsByNumber(
+      tournament.seasonID,
+      tournament.teams.map((t) => t.teamNumber ?? "").where((n) => n.isNotEmpty).toList(),
+    ).then((data) {
+      if (mounted) {
+        setState(() {
+          loadedVexDex = data;
+        });
+      }
       return data;
     });
 
     inTM = prefs.getBool("isTournamentMode") ?? false;
-    tmTournament = inTM ? loadTournament(prefs.getString("TMSavedTournament")) : null;
+    tmTournament = inTM ? tournament : null;
     savedTeams = _getSavedTeams();
     picklistTeams = (prefs.getStringList("picklist") ?? []).map((e) => loadTeamPreview(e)).toList();
     scoutedTeams = [];
@@ -78,6 +88,33 @@ class _AllTeamsState extends State<AllTeams> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.tournament.teams.isEmpty) {
+      return Scaffold(
+        backgroundColor: Theme.of(context).colorScheme.surface,
+        body: CustomScrollView(
+          slivers: [
+            ElapseAppBar(
+              title: const Text("All Teams", style: TextStyle(fontSize: 24, fontWeight: FontWeight.w500)),
+              backNavigation: true,
+            ),
+            const RoundedTop(),
+            if (!widget.isFullyLoaded)
+              const SliverToBoxAdapter(
+                child: ElapseLoadingIndicator(
+                  message: "Loading team list",
+                  size: LoadingSize.section,
+                  icon: Icons.people_alt_outlined,
+                ),
+              )
+            else
+              const SliverFillRemaining(
+                child: Center(child: Text("No teams registered")),
+              ),
+          ],
+        ),
+      );
+    }
+
     List<Team> teams = widget.tournament.teams;
 
     if (filter.regions!.isNotEmpty) {
@@ -89,7 +126,7 @@ class _AllTeamsState extends State<AllTeams> {
     if (filter.onPicklist && picklistTeams.isNotEmpty) {
       teams = teams.where((e) => picklistTeams.any((e2) => e2.teamID == e.id)).toList();
     }
-    if (filter.atTournament && inTM) {
+    if (filter.atTournament && tmTournament != null) {
       teams = teams.where((e) => tmTournament!.teams.any((e2) => e2.id == e.id)).toList();
     }
     if (filter.scouted) {
@@ -99,10 +136,13 @@ class _AllTeamsState extends State<AllTeams> {
     switch (sortIndex) {
       case 0:
         teams.sort((a, b) {
-          num teamNumA = num.parse(a.teamNumber!.substring(0, a.teamNumber!.length - 1));
-          num teamNumB = num.parse(b.teamNumber!.substring(0, b.teamNumber!.length - 1));
+          final numA = a.teamNumber ?? "";
+          final numB = b.teamNumber ?? "";
+          if (numA.isEmpty || numB.isEmpty) return numA.compareTo(numB);
+          final teamNumA = num.tryParse(numA.substring(0, numA.length - 1)) ?? 0;
+          final teamNumB = num.tryParse(numB.substring(0, numB.length - 1)) ?? 0;
           if (teamNumA == teamNumB) {
-            return a.teamNumber![a.teamNumber!.length - 1].compareTo(b.teamNumber![b.teamNumber!.length - 1]);
+            return numA[numA.length - 1].compareTo(numB[numB.length - 1]);
           }
           return teamNumA.compareTo(teamNumB);
         });
@@ -114,26 +154,26 @@ class _AllTeamsState extends State<AllTeams> {
         break;
       case 2:
         teams.sort((a, b) {
-          return (loadedVDA!.singleWhere((e) => e.id == b.id).opr ?? -1e5)
-              .compareTo(loadedVDA!.singleWhere((e) => e.id == a.id).opr ?? -1e5);
+          return (loadedVexDex![b.teamNumber]?.oprAvg ?? -1e5)
+              .compareTo(loadedVexDex![a.teamNumber]?.oprAvg ?? -1e5);
         });
         break;
       case 3:
         teams.sort((a, b) {
-          return (loadedVDA!.singleWhere((e) => e.id == a.id).dpr ?? 1e5)
-              .compareTo(loadedVDA!.singleWhere((e) => e.id == b.id).dpr ?? 1e5);
+          return (loadedVexDex![a.teamNumber]?.dprAvg ?? 1e5)
+              .compareTo(loadedVexDex![b.teamNumber]?.dprAvg ?? 1e5);
         });
         break;
       case 4:
         teams.sort((a, b) {
-          return (loadedVDA!.singleWhere((e) => e.id == b.id).ccwm ?? -1e5)
-              .compareTo(loadedVDA!.singleWhere((e) => e.id == a.id).ccwm ?? -1e5);
+          return (loadedVexDex![b.teamNumber]?.ccwmAvg ?? -1e5)
+              .compareTo(loadedVexDex![a.teamNumber]?.ccwmAvg ?? -1e5);
         });
         break;
       case 5:
         teams.sort((a, b) {
-          return (loadedVDA!.singleWhere((e) => e.id == b.id).winPercent ?? -1e5)
-              .compareTo(loadedVDA!.singleWhere((e) => e.id == a.id).winPercent ?? -1e5);
+          return (loadedVexDex![b.teamNumber]?.winPercent ?? -1e5)
+              .compareTo(loadedVexDex![a.teamNumber]?.winPercent ?? -1e5);
         });
         break;
       case 6:
@@ -144,8 +184,8 @@ class _AllTeamsState extends State<AllTeams> {
         break;
       case 7:
         teams.sort((a, b) {
-          return (loadedVDA!.singleWhere((e) => e.id == b.id).trueSkill ?? 0)
-              .compareTo(loadedVDA!.singleWhere((e) => e.id == a.id).trueSkill ?? 0);
+          return (loadedVexDex![b.teamNumber]?.trueSkill ?? 0)
+              .compareTo(loadedVexDex![a.teamNumber]?.trueSkill ?? 0);
         });
         break;
     }
@@ -192,7 +232,7 @@ class _AllTeamsState extends State<AllTeams> {
                             children: List<Widget>.generate(sorts.length, (int index) {
                               if (index >= 2) {
                                 return FutureBuilder(
-                                    future: index == 6 ? skillsStats : vdaStats,
+                                    future: index == 6 ? skillsStats : vexDexStatsFuture,
                                     builder: (context, snapshot) {
                                       return Container(
                                         padding: const EdgeInsets.only(right: 5),
@@ -282,7 +322,7 @@ class _AllTeamsState extends State<AllTeams> {
                           ),
                           onPressed: () async {
                             List<String> regions = loadedSkills?.map((e) => e.eventRegion!.name).toList() ?? [];
-                            regions.addAll(loadedVDA?.map((e) => e.eventRegion!) ?? []);
+                            regions.addAll(loadedVexDex?.values.map((e) => e.region ?? "") ?? []);
                             regions = regions.toSet().toList();
                             regions.sort();
 
@@ -308,22 +348,22 @@ class _AllTeamsState extends State<AllTeams> {
                       subInfo = '${teams[index].location?.city ?? ""}${teams[index].location?.city != null ? "," : ""} ${teams[index].location?.region ?? ""}';
                       break;
                     case 2:
-                      subInfo = "OPR ${loadedVDA!.singleWhereOrNull((e) => e.id == teams[index].id)?.opr ?? "—"}";
+                      subInfo = "OPR ${loadedVexDex![teams[index].teamNumber]?.oprAvg.toStringAsFixed(1) ?? "—"}";
                       break;
                     case 3:
-                      subInfo = "DPR ${loadedVDA!.singleWhereOrNull((e) => e.id == teams[index].id)?.dpr ?? "—"}";
+                      subInfo = "DPR ${loadedVexDex![teams[index].teamNumber]?.dprAvg.toStringAsFixed(1) ?? "—"}";
                       break;
                     case 4:
-                      subInfo = "CCWM ${loadedVDA!.singleWhereOrNull((e) => e.id == teams[index].id)?.ccwm ?? "—"}";
+                      subInfo = "CCWM ${loadedVexDex![teams[index].teamNumber]?.ccwmAvg.toStringAsFixed(1) ?? "—"}";
                       break;
                     case 5:
-                      subInfo = "${loadedVDA!.singleWhereOrNull((e) => e.id == teams[index].id)?.winPercent ?? "—"}%";
+                      subInfo = "${loadedVexDex![teams[index].teamNumber]?.winPercent.toStringAsFixed(1) ?? "—"}%";
                       break;
                     case 6:
                       subInfo = "${loadedSkills!.singleWhereOrNull((e) => e.teamId == teams[index].id)?.score ?? "—"} pts";
                       break;
                     case 7:
-                      subInfo = loadedVDA!.singleWhereOrNull((e) => e.id == teams[index].id)?.trueSkill.toString() ?? "—";
+                      subInfo = loadedVexDex![teams[index].teamNumber]?.trueSkill.toStringAsFixed(1) ?? "—";
                       break;
                   }
 

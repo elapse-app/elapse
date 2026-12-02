@@ -15,6 +15,7 @@ import 'package:collection/collection.dart';
 import '../../classes/Groups/teamGroup.dart';
 import '../../classes/Team/teamPreview.dart';
 import '../../classes/Tournament/tournament.dart';
+import '../../database/cache_manager.dart';
 import '../../main.dart';
 import '../../setup/signup/create_account.dart';
 import '../../setup/signup/login_page.dart';
@@ -36,7 +37,17 @@ String theme = "system";
 class _SettingsScreenState extends State<SettingsScreen> {
   _SettingsScreenState();
 
-  int mainTeamId = jsonDecode(prefs.getString("savedTeam") ?? "")["teamID"];
+  int mainTeamId = _getSavedTeamId();
+
+  static int _getSavedTeamId() {
+    final saved = prefs.getString("savedTeam");
+    if (saved == null || saved.isEmpty) return 0;
+    try {
+      return jsonDecode(saved)["teamID"] ?? 0;
+    } catch (_) {
+      return 0;
+    }
+  }
   bool useLiveTiming = prefs.getBool("useLiveTiming") ?? true;
   bool useMatchNotifs = prefs.getBool("useMatchNotifs") ?? true;
   bool autoRefresh = prefs.getBool("autoRefresh") ?? true;
@@ -51,10 +62,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
-    if (prefs.getString("currentUser") != null) {
-      currentUser =
-          ElapseUser.fromJson(jsonDecode(prefs.getString("currentUser")!));
-      teamGroupFuture = getUserTeamGroup(currentUser!.uid!);
+    final userJson = prefs.getString("currentUser");
+    if (userJson != null) {
+      currentUser = ElapseUser.fromJson(jsonDecode(userJson));
+      final uid = currentUser?.uid;
+      if (uid != null) {
+        teamGroupFuture = getUserTeamGroup(uid);
+      }
     }
   }
 
@@ -64,12 +78,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
       backgroundColor: Theme.of(context).colorScheme.surface,
       body: RefreshIndicator(
         onRefresh: () async {
-          if (prefs.getString("currentUser") != null) {
-            await FirebaseAuth.instance.currentUser!.reload();
+          final userJson = prefs.getString("currentUser");
+          if (userJson != null) {
+            try {
+              await FirebaseAuth.instance.currentUser?.reload();
+            } catch (_) {}
             setState(() {
-              currentUser = ElapseUser.fromJson(
-                  jsonDecode(prefs.getString("currentUser")!));
-              teamGroupFuture = getUserTeamGroup(currentUser!.uid!);
+              currentUser = ElapseUser.fromJson(jsonDecode(userJson));
+              final uid = currentUser?.uid;
+              if (uid != null) {
+                teamGroupFuture = getUserTeamGroup(uid);
+              }
             });
           }
         },
@@ -245,20 +264,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                                   builder: (context) =>
                                                       const CreateAccount(),
                                                 ));
-                                            if (prefs
-                                                    .getString("currentUser") !=
-                                                null) {
-                                              await FirebaseAuth
-                                                  .instance.currentUser!
-                                                  .reload();
+                                            final userJson = prefs.getString("currentUser");
+                                            if (userJson != null) {
+                                              try {
+                                                await FirebaseAuth.instance.currentUser?.reload();
+                                              } catch (_) {}
                                               setState(() {
-                                                currentUser = ElapseUser
-                                                    .fromJson(jsonDecode(
-                                                        prefs.getString(
-                                                            "currentUser")!));
-                                                teamGroupFuture =
-                                                    getUserTeamGroup(
-                                                        currentUser!.uid!);
+                                                currentUser = ElapseUser.fromJson(jsonDecode(userJson));
+                                                final uid = currentUser?.uid;
+                                                if (uid != null) {
+                                                  teamGroupFuture = getUserTeamGroup(uid);
+                                                }
                                               });
                                             }
                                           },
@@ -277,20 +293,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                                   builder: (context) =>
                                                       const LoginPage(),
                                                 ));
-                                            if (prefs
-                                                    .getString("currentUser") !=
-                                                null) {
-                                              await FirebaseAuth
-                                                  .instance.currentUser!
-                                                  .reload();
+                                            final userJson = prefs.getString("currentUser");
+                                            if (userJson != null) {
+                                              try {
+                                                await FirebaseAuth.instance.currentUser?.reload();
+                                              } catch (_) {}
                                               setState(() {
-                                                currentUser = ElapseUser
-                                                    .fromJson(jsonDecode(
-                                                        prefs.getString(
-                                                            "currentUser")!));
-                                                teamGroupFuture =
-                                                    getUserTeamGroup(
-                                                        currentUser!.uid!);
+                                                currentUser = ElapseUser.fromJson(jsonDecode(userJson));
+                                                final uid = currentUser?.uid;
+                                                if (uid != null) {
+                                                  teamGroupFuture = getUserTeamGroup(uid);
+                                                }
                                               });
                                             }
                                           },
@@ -829,6 +842,53 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     Divider(
                       color: Theme.of(context).colorScheme.surfaceDim,
                     ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 9),
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.translucent,
+                        onTap: () {
+                          showDialog(
+                              context: context,
+                              builder: (dialogContext) {
+                                return AlertDialog(
+                                  title: const Text("Clear cache"),
+                                  content: const Text(
+                                      "Are you sure you want to clear the cache? Tournaments and rankings will be downloaded again."),
+                                  contentPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
+                                  actions: [
+                                    TextButton(
+                                      child: Text("Cancel",
+                                          style: TextStyle(color: Theme.of(context).colorScheme.secondary)),
+                                      onPressed: () => Navigator.pop(dialogContext),
+                                    ),
+                                    TextButton(
+                                        child: Text("Clear",
+                                            style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                                        onPressed: () {
+                                          Navigator.pop(dialogContext);
+                                          clearAllCaches();
+                                        })
+                                  ],
+                                  actionsPadding: const EdgeInsets.only(bottom: 8, right: 16),
+                                  shape: RoundedRectangleBorder(
+                                      side: BorderSide(color: Theme.of(context).colorScheme.primary),
+                                      borderRadius: BorderRadius.circular(18)),
+                                );
+                              });
+                        },
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: Text("Clear Cache",
+                              style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w400,
+                                  color: Theme.of(context).colorScheme.error)),
+                        ),
+                      ),
+                    ),
+                    Divider(
+                      color: Theme.of(context).colorScheme.surfaceDim,
+                    ),
                   ],
                 ),
               ),
@@ -899,7 +959,7 @@ Widget buildTeamDropdown(
                       .map((e) => DropdownMenuItem(
                           value: e.teamID, child: Text("Team ${e.teamNumber}")))
                       .toList(),
-                  onChanged: (int? value) {
+                  onChanged: (int? value) async {
                     final String savedTeam = prefs.getString("savedTeam") ?? "";
                     final List<String> savedTeams =
                         prefs.getStringList("savedTeams") ?? [];
@@ -908,9 +968,9 @@ Widget buildTeamDropdown(
                     if (selected == null) return;
 
                     Tournament? tournament;
-                    if (prefs.getBool("isTournamentMode") ?? false) {
-                      tournament =
-                          loadTournament(prefs.getString("TMSavedTournament"));
+                    final tournamentId = prefs.getInt("tournamentID");
+                    if ((prefs.getBool("isTournamentMode") ?? false) && tournamentId != null) {
+                      tournament = await getTournamentFromCache(tournamentId);
                     }
 
                     if (tournament != null &&
@@ -941,7 +1001,7 @@ Widget buildTeamDropdown(
                                             color: Theme.of(context)
                                                 .colorScheme
                                                 .secondary)),
-                                    onPressed: () {
+                                    onPressed: () async {
                                       savedTeams.removeWhere((e) =>
                                           jsonDecode(e)["teamID"] == value);
                                       savedTeams.add(savedTeam);
@@ -952,10 +1012,10 @@ Widget buildTeamDropdown(
                                       update(value!);
 
                                       prefs.setBool("isTournamentMode", false);
-                                      prefs.remove(
-                                          "tournament-${tournament!.id}");
-                                      prefs.remove("TMSavedTournament");
-                                      myAppKey.currentState!.reloadApp();
+                                      if (tournamentId != null) {
+                                        await invalidateTournamentCache(tournamentId);
+                                      }
+                                      setupGateKey.currentState!.reloadApp();
                                       Navigator.pop(context);
                                     })
                               ],

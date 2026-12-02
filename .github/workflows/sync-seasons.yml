@@ -1,0 +1,63 @@
+name: Sync VEX seasons
+
+# Pulls seasons from VEX Events (events.vex.com) and publishes them to Firebase Remote Config
+# (`seasons` key), so a new season reaches the app without a release. If the
+# list changed, also opens a PR updating the bundled fallback in season.dart.
+#
+# Required repo secrets:
+#   VEX_EVENTS_SEASON_UPDATE  VEX Events API v2 token (events.vex.com/api/v2)
+#   FIREBASE_SERVICE_ACCOUNT  Service account key JSON (role: Firebase Remote Config Admin)
+
+on:
+  schedule:
+    - cron: "0 12 * * 1" # Mondays 12:00 UTC
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Print the season list without publishing"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-seasons
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install requests==2.32.3 google-auth==2.35.0
+
+      - name: Sync seasons
+        env:
+          VEX_EVENTS_TOKEN: ${{ secrets.VEX_EVENTS_SEASON_UPDATE }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: python .github/scripts/sync_seasons.py ${{ inputs.dry_run && '--dry-run' || '' }}
+
+      - name: Open PR for bundled season list
+        if: ${{ !inputs.dry_run }}
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: chore/sync-seasons
+          base: main
+          add-paths: elapse_app/lib/classes/Filters/season.dart
+          commit-message: "chore: update bundled VEX seasons"
+          title: "chore: update bundled VEX seasons"
+          body: |
+            The scheduled season sync found a change and already published it to Remote Config,
+            so current app versions pick it up without a release.
+
+            This PR updates the bundled fallback list in `season.dart` so the next release
+            ships with it too (used when Remote Config can't be reached).
+          delete-branch: true

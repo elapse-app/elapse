@@ -143,15 +143,9 @@ class _CompleteSetupPageState extends State<CompleteSetupPage> {
                       LongButton(
                           icon: Icons.send_rounded,
                           gradient: true,
-                          onPressed: () {
-                            prefs.setBool("isSetUp", true);
-                            Navigator.pushAndRemoveUntil(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => MyApp(), // Navigate to main app
-                                ),
-                                ModalRoute.withName("/Home"));
-                          },
+                          onPressed: () async {
+                            await prefs.setBool("isSetUp", true);
+                            returnToSetupGate();                          },
                           text: "Take me to the app"),
                       SizedBox(
                         height: 38,

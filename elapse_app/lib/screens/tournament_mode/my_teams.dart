@@ -6,7 +6,7 @@ import 'package:elapse_app/classes/Filters/season.dart';
 import 'package:elapse_app/classes/Miscellaneous/location.dart';
 import 'package:elapse_app/classes/Team/team.dart';
 import 'package:elapse_app/classes/Team/teamPreview.dart';
-import 'package:elapse_app/classes/Team/vdaStats.dart';
+import 'package:elapse_app/classes/Team/vexDexStats.dart';
 import 'package:elapse_app/classes/Team/world_skills.dart';
 import 'package:elapse_app/classes/Tournament/award.dart';
 import 'package:elapse_app/classes/Tournament/tournament.dart';
@@ -16,10 +16,13 @@ import 'package:elapse_app/screens/my_team/my_team.dart';
 import 'package:elapse_app/screens/tournament/pages/schedule/game_widget.dart';
 import 'package:elapse_app/screens/tournament_mode/widgets/ranking_overview_widget.dart';
 import 'package:elapse_app/screens/widgets/app_bar.dart';
+import 'package:elapse_app/screens/widgets/elapse_loading_indicator.dart';
 import 'package:elapse_app/screens/widgets/settings_button.dart';
 import 'package:elapse_app/screens/widgets/tournament_preview_widget.dart';
 import 'package:elapse_app/screens/widgets/rounded_top.dart';
+import 'package:elapse_app/providers/tournament_scope.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:elapse_app/main.dart';
 
 class TMMyTeams extends StatefulWidget {
@@ -31,8 +34,8 @@ class TMMyTeams extends StatefulWidget {
 }
 
 class TMMyTeamsState extends State<TMMyTeams> {
-  late String savedTeam;
   late TeamPreview savedTeamPreview;
+  bool _hasSavedTeam = false;
 
   List<TeamPreview> savedTeamPreviews = [];
   List<String> savedTeamStrings = [];
@@ -40,21 +43,80 @@ class TMMyTeamsState extends State<TMMyTeams> {
   late TeamPreview selectedTeamPreview;
   late Season season;
 
-  Future<Tournament>? tournament;
+  Tournament? _tournament;
+  bool _isTournamentLoading = true;
 
-  int seasonID = 190;
+  String? _tournamentError;
+
   @override
   void initState() {
     super.initState();
     reload();
   }
 
-  void reload() {
-    final String savedTeam = prefs.getString("savedTeam") ?? "";
-    final parsed = jsonDecode(savedTeam);
-    savedTeamPreview = TeamPreview(teamID: parsed["teamID"], teamNumber: parsed["teamNumber"]);
+  @override
+  void didUpdateWidget(TMMyTeams oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.tournamentID != widget.tournamentID) {
+      _initializeTournament();
+    }
+  }
 
-    tournament = TMTournamentDetails(widget.tournamentID);
+  Future<void> _initializeTournament() async {
+    setState(() {
+      _isTournamentLoading = true;
+      _tournamentError = null;
+    });
+
+    // Try loading from SQLite cache first
+    final cachedTournament = await getTournamentFromCache(widget.tournamentID);
+
+    if (cachedTournament != null && cachedTournament.id == widget.tournamentID) {
+      _tournament = cachedTournament;
+      _isTournamentLoading = false;
+      if (mounted) setState(() {});
+    } else {
+      try {
+        final t = await TMTournamentDetails(widget.tournamentID);
+        if (mounted) {
+          setState(() {
+            _tournament = t;
+            _isTournamentLoading = false;
+            _tournamentError = null;
+          });
+        }
+      } catch (error) {
+        debugPrint('Failed to load tournament: $error');
+        if (mounted) {
+          setState(() {
+            _isTournamentLoading = false;
+            _tournamentError = error.toString();
+          });
+        }
+      }
+    }
+  }
+
+  void reload() {
+    final String? savedTeam = prefs.getString("savedTeam");
+    if (savedTeam == null || savedTeam.isEmpty) {
+      // No saved team - can't load my teams page
+      debugPrint('TMMyTeams: No saved team found');
+      _hasSavedTeam = false;
+      return;
+    }
+
+    try {
+      final parsed = jsonDecode(savedTeam);
+      savedTeamPreview = TeamPreview(teamID: parsed["teamID"], teamNumber: parsed["teamNumber"]);
+    } catch (e) {
+      debugPrint('TMMyTeams: Failed to parse saved team: $e');
+      _hasSavedTeam = false;
+      return;
+    }
+    
+    _hasSavedTeam = true;
+    _initializeTournament();
 
     savedTeamStrings = prefs.getStringList("savedTeams") ?? [];
     savedTeamPreviews.add(savedTeamPreview);
@@ -67,7 +129,7 @@ class TMMyTeamsState extends State<TMMyTeams> {
     savedTeamPreviews = savedTeamPreviews.toSet().toList();
     season = seasons[0];
     team = fetchTeam(savedTeamPreview.teamID);
-    teamStats = getTrueSkillDataForTeam(season.vrcId, savedTeamPreview.teamNumber);
+    teamStats = getVexDexTeamByNumber(season.vrcId, savedTeamPreview.teamNumber);
     skillsStats = getWorldSkillsForTeam(season.vrcId, savedTeamPreview.teamID);
     teamTournaments = fetchTeamTournaments(savedTeamPreview.teamID, season.vrcId);
     teamAwards = getAwards(savedTeamPreview.teamID, season.vrcId);
@@ -78,20 +140,164 @@ class TMMyTeamsState extends State<TMMyTeams> {
       setState(() {
         selectedTeamPreview = value;
         team = fetchTeam(value.teamID);
-        teamStats = getTrueSkillDataForTeam(seasonID, value.teamNumber);
-        teamTournaments = fetchTeamTournaments(value.teamID, seasonID);
-        teamAwards = getAwards(value.teamID, seasonID);
+        teamStats = getVexDexTeamByNumber(season.vrcId, value.teamNumber);
+        skillsStats = getWorldSkillsForTeam(season.vrcId, value.teamID);
+        teamTournaments = fetchTeamTournaments(value.teamID, season.vrcId);
+        teamAwards = getAwards(value.teamID, season.vrcId);
       });
     }
   }
 
   Future<Team>? team;
-  Future<VDAStats?>? teamStats;
+  Future<VexDexStats?>? teamStats;
   Future<List<TournamentPreview>>? teamTournaments;
-  Future<WorldSkillsStats>? skillsStats;
+  Future<WorldSkillsStats?>? skillsStats;
   Future<List<Award>>? teamAwards;
+
+  Future<void> _onRefresh() async {
+    // Re-fetch all data
+    setState(() {
+      team = fetchTeam(selectedTeamPreview.teamID);
+      teamStats = getVexDexTeamByNumber(season.vrcId, selectedTeamPreview.teamNumber);
+      skillsStats = getWorldSkillsForTeam(season.vrcId, selectedTeamPreview.teamID);
+      teamTournaments = fetchTeamTournaments(selectedTeamPreview.teamID, season.vrcId);
+      teamAwards = getAwards(selectedTeamPreview.teamID, season.vrcId);
+    });
+    _initializeTournament();
+
+    // Wait for all futures to complete
+    await Future.wait([
+      if (team != null) team!,
+      if (teamStats != null) teamStats!,
+      if (skillsStats != null) skillsStats!,
+      if (teamTournaments != null) teamTournaments!,
+      if (teamAwards != null) teamAwards!,
+    ].whereType<Future>());
+  }
+
+  Widget _buildTournamentSection() {
+    if (_isTournamentLoading) {
+      return Container(
+        margin: const EdgeInsets.only(top: 25),
+        child: const ElapseLoadingIndicator(message: "Loading tournament data"),
+      );
+    }
+
+    if (_tournamentError != null) {
+      return Container(
+        margin: const EdgeInsets.only(top: 25),
+        child: Column(
+          children: [
+            Text(
+              "Failed to load tournament data",
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+            const SizedBox(height: 8),
+            TextButton.icon(
+              onPressed: _initializeTournament,
+              icon: const Icon(Icons.refresh),
+              label: const Text("Retry"),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (_tournament == null) {
+      return Container();
+    }
+
+    final tournament = _tournament!;
+
+    if (!tournament.teams.any((element) => element.teamNumber == selectedTeamPreview.teamNumber)) {
+      return Container();
+    }
+
+    // Check if there are any divisions
+    if (tournament.divisions.isEmpty) {
+      return Container();
+    }
+
+    // Find the division that contains this team
+    final division = tournament.divisions.firstWhere(
+      (d) => d.teamStats?.containsKey(selectedTeamPreview.teamID) ?? false,
+      orElse: () => tournament.divisions.first,
+    );
+
+    if (division.games?.isEmpty ?? true) {
+      return Container();
+    }
+
+    return Provider<TournamentScope>.value(
+      value: TournamentScope(tournament: tournament, division: division),
+      child: Container(
+        margin: EdgeInsets.only(top: 25),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              "This Tournament",
+              style: TextStyle(fontSize: 24),
+            ),
+            SizedBox(
+              height: 10,
+            ),
+            if (division.teamStats != null &&
+                division.teamStats!.containsKey(selectedTeamPreview.teamID) &&
+                tournament.tournamentSkills != null)
+              RankingOverviewWidget(
+                  teamStats: division.teamStats![selectedTeamPreview.teamID]!,
+                  skills: tournament.tournamentSkills!,
+                  teamID: selectedTeamPreview.teamID),
+            SizedBox(
+              height: 10,
+            ),
+            Column(
+              children: getTeamGames(division.games!, selectedTeamPreview.teamNumber).map(
+                (e) {
+                  return Column(
+                    children: [
+                      GameWidget(
+                        game: e,
+                        teamName: selectedTeamPreview.teamNumber,
+                        isAllianceColoured: false,
+                      ),
+                      Divider(
+                        color: Theme.of(context).colorScheme.surfaceDim,
+                      )
+                    ],
+                  );
+                },
+              ).toList(),
+            )
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (!_hasSavedTeam) {
+      return Scaffold(
+        backgroundColor: Theme.of(context).colorScheme.surface,
+        body: CustomScrollView(
+          slivers: [
+            const ElapseAppBar(
+              title: Text("My Team"),
+              backNavigation: true,
+            ),
+            const SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(
+                child: Text("No saved team found. Please select a team."),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     ColorPallete colorPallete;
     if (Theme.of(context).colorScheme.brightness == Brightness.dark) {
       colorPallete = darkPallete;
@@ -100,12 +306,14 @@ class TMMyTeamsState extends State<TMMyTeams> {
     }
     return Scaffold(
       backgroundColor: Theme.of(context).colorScheme.surface,
-      body: CustomScrollView(
-        slivers: [
-          ElapseAppBar(
-            title: const Text(
-              "My Team",
-              style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600),
+      body: RefreshIndicator(
+        onRefresh: _onRefresh,
+        child: CustomScrollView(
+          slivers: [
+            ElapseAppBar(
+              title: const Text(
+                "My Team",
+                style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600),
             ),
             includeSettings: true,
             background: Padding(
@@ -124,7 +332,7 @@ class TMMyTeamsState extends State<TMMyTeams> {
                         setState(() {
                           season = updated;
                           skillsStats = getWorldSkillsForTeam(season.vrcId, savedTeamPreview.teamID);
-                          teamStats = getTrueSkillDataForTeam(season.vrcId, savedTeamPreview.teamNumber);
+                          teamStats = getVexDexTeamByNumber(season.vrcId, savedTeamPreview.teamNumber);
                           teamTournaments = fetchTeamTournaments(savedTeamPreview.teamID, season.vrcId);
                           teamAwards = getAwards(savedTeamPreview.teamID, season.vrcId);
                         });
@@ -133,7 +341,7 @@ class TMMyTeamsState extends State<TMMyTeams> {
                         const Icon(Icons.event_note),
                         const SizedBox(width: 4),
                         Text(
-                          season.name.substring(10),
+                          season.name.length > 10 ? season.name.substring(10) : season.name,
                           style: const TextStyle(fontSize: 16),
                         ),
                         const Icon(Icons.arrow_right)
@@ -217,13 +425,13 @@ class TMMyTeamsState extends State<TMMyTeams> {
                               return const Text("No Data Available");
                             }
 
-                            VDAStats stats = snapshot.data as VDAStats;
+                            VexDexStats stats = snapshot.data as VexDexStats;
                             List<String> qualifications = [];
                             String qualificationString = "";
-                            if (stats.regionalQual == 1) {
+                            if (stats.regionalQual) {
                               qualifications.add("RC");
                             }
-                            if (stats.worldsQual == 1) {
+                            if (stats.worldsQual) {
                               qualifications.add("WC");
                             }
                             for (int i = 0; i < qualifications.length; i++) {
@@ -261,7 +469,7 @@ class TMMyTeamsState extends State<TMMyTeams> {
                                     ),
                                     const Spacer(),
                                     Text(
-                                      "${stats.winPercent == null ? "" : stats.winPercent!.toStringAsFixed(1)}%",
+                                      "${stats.winPercent.toStringAsFixed(1)}%",
                                       style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w500),
                                     ),
                                   ],
@@ -311,66 +519,7 @@ class TMMyTeamsState extends State<TMMyTeams> {
           SliverPadding(
             padding: const EdgeInsets.symmetric(horizontal: 23),
             sliver: SliverToBoxAdapter(
-              child: FutureBuilder(
-                  future: tournament,
-                  builder: (context, snapshot) {
-                    if (snapshot.hasData) {
-                      Tournament tournament = snapshot.data as Tournament;
-                      if (!tournament.teams.any(
-                        (element) {
-                          return element.teamNumber == selectedTeamPreview.teamNumber;
-                        },
-                      )) {
-                        return Container();
-                      }
-                      if (tournament.divisions[0].games?.isEmpty ?? true) {
-                        return Container();
-                      }
-                      return Container(
-                        margin: EdgeInsets.only(top: 25),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              "This Tournament",
-                              style: TextStyle(fontSize: 24),
-                            ),
-                            SizedBox(
-                              height: 10,
-                            ),
-                            RankingOverviewWidget(
-                                teamStats: tournament.divisions[0].teamStats![selectedTeamPreview.teamID]!,
-                                skills: tournament.tournamentSkills!,
-                                teamID: selectedTeamPreview.teamID),
-                            SizedBox(
-                              height: 10,
-                            ),
-                            Column(
-                              children:
-                                  getTeamGames(tournament.divisions[0].games!, selectedTeamPreview.teamNumber).map(
-                                (e) {
-                                  return Column(
-                                    children: [
-                                      GameWidget(
-                                        game: e,
-                                        teamName: selectedTeamPreview.teamNumber,
-                                        isAllianceColoured: false,
-                                      ),
-                                      Divider(
-                                        color: Theme.of(context).colorScheme.surfaceDim,
-                                      )
-                                    ],
-                                  );
-                                },
-                              ).toList(),
-                            )
-                          ],
-                        ),
-                      );
-                    } else {
-                      return Container();
-                    }
-                  }),
+              child: _buildTournamentSection(),
             ),
           ),
           const SliverToBoxAdapter(
@@ -393,19 +542,13 @@ class TMMyTeamsState extends State<TMMyTeams> {
                     future: teamStats,
                     builder: (context, snapshot) {
                       if (snapshot.hasData) {
-                        VDAStats stats = snapshot.data as VDAStats;
-                        if (stats.worldSkillsRank == null) {
-                          stats.worldSkillsRank = 0;
-                          stats.skillsScore = 0;
-                          stats.maxDriver = 0;
-                          stats.maxAuto = 0;
-                        }
+                        VexDexStats stats = snapshot.data as VexDexStats;
 
                         return Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              stats.worldSkillsRank.toString(),
+                              (stats.worldSkillsRank ?? 0).toString(),
                               style: const TextStyle(fontSize: 64, height: 1, letterSpacing: -2),
                             ),
                             const SizedBox(
@@ -424,7 +567,7 @@ class TMMyTeamsState extends State<TMMyTeams> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      stats.skillsScore.toString(),
+                                      (stats.skillsScore ?? 0).toString(),
                                       style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
                                     ),
                                     const Text("Score", style: TextStyle(fontSize: 16))
@@ -437,25 +580,12 @@ class TMMyTeamsState extends State<TMMyTeams> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      stats.maxDriver.toString(),
+                                      (stats.maxDriver ?? 0).toString(),
                                       style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
                                     ),
                                     const Text("Driver", style: TextStyle(fontSize: 16))
                                   ],
                                 ),
-                                const SizedBox(
-                                  width: 18,
-                                ),
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      stats.maxAuto.toString(),
-                                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
-                                    ),
-                                    const Text("Auto", style: TextStyle(fontSize: 16))
-                                  ],
-                                )
                               ],
                             ),
                           ],
@@ -497,15 +627,7 @@ class TMMyTeamsState extends State<TMMyTeams> {
                     future: teamStats,
                     builder: (context, snapshot) {
                       if (snapshot.hasData) {
-                        VDAStats stats = snapshot.data as VDAStats;
-                        if (stats.trueSkill == null) {
-                          stats.trueSkillGlobalRank = 0;
-                          stats.trueSkill = 0;
-                          stats.trueSkillRegionRank = 0;
-                          stats.opr = 0;
-                          stats.dpr = 0;
-                          stats.ccwm = 0;
-                        }
+                        VexDexStats stats = snapshot.data as VexDexStats;
                         return Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -529,7 +651,7 @@ class TMMyTeamsState extends State<TMMyTeams> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      stats.trueSkill.toString(),
+                                      stats.trueSkill.toStringAsFixed(2),
                                       style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
                                     ),
                                     const Text("Score", style: TextStyle(fontSize: 16))
@@ -542,7 +664,7 @@ class TMMyTeamsState extends State<TMMyTeams> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      stats.trueSkillRegionRank.toString(),
+                                      stats.trueSkillRegionRank?.toString() ?? "N/A",
                                       style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
                                     ),
                                     const Text("Region Rank", style: TextStyle(fontSize: 16))
@@ -562,7 +684,7 @@ class TMMyTeamsState extends State<TMMyTeams> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      stats.opr.toString(),
+                                      stats.oprAvg.toStringAsFixed(2),
                                       style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
                                     ),
                                     const Text("OPR", style: TextStyle(fontSize: 16))
@@ -575,7 +697,7 @@ class TMMyTeamsState extends State<TMMyTeams> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      stats.dpr.toString(),
+                                      stats.dprAvg.toStringAsFixed(2),
                                       style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
                                     ),
                                     const Text("DPR", style: TextStyle(fontSize: 16))
@@ -588,7 +710,7 @@ class TMMyTeamsState extends State<TMMyTeams> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      stats.ccwm.toString(),
+                                      stats.ccwmAvg.toStringAsFixed(2),
                                       style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
                                     ),
                                     const Text("CCWM", style: TextStyle(fontSize: 16))
@@ -641,13 +763,7 @@ class TMMyTeamsState extends State<TMMyTeams> {
                       future: teamStats,
                       builder: (context, snapshot) {
                         if (snapshot.hasData) {
-                          VDAStats stats = snapshot.data as VDAStats;
-                          if (stats.wins == null) {
-                            stats.wins = 0;
-                            stats.losses = 0;
-                            stats.ties = 0;
-                            stats.matches = 0;
-                          }
+                          VexDexStats stats = snapshot.data as VexDexStats;
                           return Row(
                             children: [
                               Column(
@@ -676,7 +792,7 @@ class TMMyTeamsState extends State<TMMyTeams> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    stats.ties.toString(),
+                                    stats.draws.toString(),
                                     style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
                                   ),
                                   const Text("Ties", style: TextStyle(fontSize: 16))
@@ -877,7 +993,8 @@ class TMMyTeamsState extends State<TMMyTeams> {
                   ),
                 )
               : SliverToBoxAdapter()
-        ],
+          ],
+        ),
       ),
     );
   }

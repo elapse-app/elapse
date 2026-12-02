@@ -2,28 +2,35 @@ import 'package:elapse_app/classes/Tournament/division.dart';
 import 'package:elapse_app/classes/Tournament/game.dart';
 import 'package:elapse_app/classes/Tournament/tournament.dart';
 import 'package:elapse_app/classes/Tournament/tstats.dart';
-import 'package:elapse_app/main.dart';
+import 'package:elapse_app/providers/tournament_scope.dart';
 import 'package:elapse_app/screens/team_screen/team_screen.dart';
 import 'package:elapse_app/screens/tournament/pages/schedule/game_widget.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
-Future<void> tournamentStatsPage(BuildContext context, int teamID, String teamNumber, String teamName) {
-  Tournament tournament = loadTournament(prefs.getString("recently-opened-tournament"));
+Future<void> tournamentStatsPage(
+  BuildContext context, {
+  required int teamID,
+  required String teamNumber,
+  required String teamName,
+  required Tournament tournament,
+  required Division division,
+}) async {
+  final games = division.games ?? [];
+  final rankings = division.teamStats ?? {};
+  final tournamentSkills = tournament.tournamentSkills;
 
-  int divisionIndex = getTeamDivisionIndex(tournament.divisions, teamID);
-
-  List<Game> games = tournament.divisions[divisionIndex].games!;
-  Map<int, TeamStats> rankings = tournament.divisions[divisionIndex].teamStats!;
-  TeamStats teamStats = rankings[teamID]!;
-  int rank = teamStats.rank;
-  int wins = teamStats.wins;
-  int losses = teamStats.losses;
-  int ties = teamStats.ties;
-  int awp = teamStats.awp;
-  double awpRate = teamStats.awpRate;
-  double opr = teamStats.opr;
-  double dpr = teamStats.dpr;
-  double ccwm = teamStats.ccwm;
+  final stats = rankings[teamID];
+  if (stats == null) return;
+  int rank = stats.rank;
+  int wins = stats.wins;
+  int losses = stats.losses;
+  int ties = stats.ties;
+  int awp = stats.awp;
+  double awpRate = stats.awpRate;
+  double opr = stats.opr;
+  double dpr = stats.dpr;
+  double ccwm = stats.ccwm;
 
   List<Game> teamGames = games.where(
     (element) {
@@ -39,7 +46,9 @@ Future<void> tournamentStatsPage(BuildContext context, int teamID, String teamNu
     isScrollControlled: true,
     useSafeArea: true,
     builder: (BuildContext context) {
-      return DraggableScrollableSheet(
+      return Provider<TournamentScope>.value(
+        value: TournamentScope(tournament: tournament, division: division),
+        child: DraggableScrollableSheet(
         initialChildSize: 0.8,
         maxChildSize: 0.8,
         minChildSize: 0.5,
@@ -131,7 +140,7 @@ Future<void> tournamentStatsPage(BuildContext context, int teamID, String teamNu
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    "${teamStats.wp}",
+                                    "${stats.wp}",
                                     style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w500, height: 1),
                                   ),
                                   const SizedBox(height: 4),
@@ -145,7 +154,7 @@ Future<void> tournamentStatsPage(BuildContext context, int teamID, String teamNu
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    "${teamStats.ap}",
+                                    "${stats.ap}",
                                     style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w500, height: 1),
                                   ),
                                   const SizedBox(height: 4),
@@ -159,7 +168,7 @@ Future<void> tournamentStatsPage(BuildContext context, int teamID, String teamNu
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    "${teamStats.sp}",
+                                    "${stats.sp}",
                                     style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w500, height: 1),
                                   ),
                                   const SizedBox(height: 4),
@@ -196,7 +205,7 @@ Future<void> tournamentStatsPage(BuildContext context, int teamID, String teamNu
                           "Skills Rank",
                           style: TextStyle(fontSize: 24),
                         ),
-                        Text("${tournament.tournamentSkills![teamID]?.rank ?? "N/A"}",
+                        Text("${tournamentSkills?[teamID]?.rank ?? "N/A"}",
                             style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w500))
                       ],
                     ),
@@ -329,6 +338,7 @@ Future<void> tournamentStatsPage(BuildContext context, int teamID, String teamNu
             ),
           );
         },
+      ),
       );
     },
   );

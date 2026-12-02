@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
@@ -21,9 +23,65 @@ class Season {
     required this.startYear,
     required this.endYear,
   });
+
+  factory Season.fromJson(Map<String, dynamic> json) => Season(
+        vrcId: json["vrcId"] as int,
+        vexUId: json["vexUId"] as int?,
+        name: json["name"] as String,
+        programID: (json["programID"] as int?) ?? 1,
+        startYear: DateTime(json["startYear"] as int),
+        endYear: DateTime(json["endYear"] as int),
+      );
+
+  Map<String, dynamic> toJson() => {
+        "vrcId": vrcId,
+        "vexUId": vexUId,
+        "name": name,
+        "programID": programID,
+        "startYear": startYear.year,
+        "endYear": endYear.year,
+      };
+
+  @override
+  bool operator ==(Object other) => other is Season && other.vrcId == vrcId;
+
+  @override
+  int get hashCode => vrcId.hashCode;
 }
 
-List<Season> seasons = [
+/// Seasons, newest first; seasons[0] is the current season. Starts as the
+/// bundled list and is replaced at startup by [loadSeasons] with the list
+/// published to Remote Config by .github/workflows/sync-seasons.yml.
+List<Season> seasons = _bundledSeasons;
+
+/// Replaces [seasons] with the list in [json] (a JSON array of
+/// [Season.toJson] maps). Keeps the bundled list if [json] is empty,
+/// malformed, or missing any bundled season.
+void loadSeasons(String json) {
+  if (json.isEmpty) return;
+  try {
+    final parsed = <Season>[];
+    for (final e in jsonDecode(json) as List) {
+      try {
+        parsed.add(Season.fromJson(e as Map<String, dynamic>));
+      } catch (_) {
+        // Skip malformed entries.
+      }
+    }
+    parsed.sort((a, b) => b.startYear.compareTo(a.startYear));
+    final ids = parsed.map((e) => e.vrcId).toSet();
+    if (parsed.isEmpty || !_bundledSeasons.every((e) => ids.contains(e.vrcId))) {
+      debugPrint("Remote seasons list rejected; using bundled seasons");
+      return;
+    }
+    seasons = parsed;
+  } catch (e) {
+    debugPrint("Failed to parse remote seasons: $e");
+  }
+}
+
+final List<Season> _bundledSeasons = [
+  Season(vrcId: 204, vexUId: 205, name: "2026-2027 Override", programID: 1, startYear: DateTime(2026), endYear: DateTime(2027)),
   Season(vrcId: 197, vexUId: 198, name: "2025-2026 Push Back", programID: 1, startYear: DateTime(2025), endYear: DateTime(2026)),
   Season(vrcId: 190, vexUId: 191, name: "2024-2025 High Stakes", programID: 1, startYear: DateTime(2024), endYear: DateTime(2025)),
   Season(vrcId: 181, vexUId: 182, name: "2023-2024 Over Under", programID: 1, startYear: DateTime(2023), endYear: DateTime(2024)),

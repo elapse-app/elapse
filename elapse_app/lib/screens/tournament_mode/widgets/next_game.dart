@@ -1,29 +1,36 @@
 import 'package:elapse_app/aesthetics/color_pallete.dart';
 import 'package:elapse_app/aesthetics/color_schemes.dart';
+import 'package:elapse_app/classes/Team/team.dart';
 import 'package:elapse_app/classes/Team/teamPreview.dart';
 import 'package:elapse_app/classes/Tournament/game.dart';
 import 'package:elapse_app/classes/Tournament/tskills.dart';
 import 'package:elapse_app/classes/Tournament/tstats.dart';
 import 'package:elapse_app/extras/twelve_hour.dart';
+import 'package:elapse_app/providers/tournament_scope.dart';
 import 'package:elapse_app/screens/tournament/pages/schedule/game_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import 'package:collection/collection.dart';
 
 class NextGame extends StatelessWidget {
-  const NextGame(
-      {super.key,
-      required this.game,
-      required this.games,
-      required this.skills,
-      required this.rankings,
-      this.targetTeam,
-      this.delay,
-      this.numGames});
+  const NextGame({
+    super.key,
+    required this.game,
+    required this.games,
+    required this.teams,
+    required this.skills,
+    required this.rankings,
+    this.targetTeam,
+    this.delay,
+    this.numGames,
+  });
+
   final Game game;
   final List<Game> games;
+  final List<Team> teams;
   final TeamPreview? targetTeam;
-  final Map<int, TournamentSkills> skills;
+  final Map<int, TournamentSkills>? skills;
   final Map<int, TeamStats> rankings;
   final int? delay;
   final int? numGames;
@@ -48,11 +55,11 @@ class NextGame extends StatelessWidget {
     }
 
     bool isBlue(String teamNumber) {
-      return game.blueAlliancePreview!.any((element) => element.teamNumber == teamNumber);
+      return game.blueAlliancePreview?.any((element) => element.teamNumber == teamNumber) ?? false;
     }
 
     bool isRed(String teamNumber) {
-      return game.redAlliancePreview!.any((element) => element.teamNumber == teamNumber);
+      return game.redAlliancePreview?.any((element) => element.teamNumber == teamNumber) ?? false;
     }
 
     if (targetTeam != null) {
@@ -68,10 +75,10 @@ class NextGame extends StatelessWidget {
     if (currGame != null) {
       gamesLeft -= games.indexOf(currGame);
     }
-    // int gamesLeft = game.gameNum - currGame.gameNum;
 
     Widget gameText;
-    if (game.gameName.substring(0, 1) == "R") {
+    final gameName = game.gameName;
+    if (gameName.startsWith("R") && gameName.length >= 4) {
       gameText = Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
         Text("R",
             style: TextStyle(
@@ -86,7 +93,7 @@ class NextGame extends StatelessWidget {
               letterSpacing: -1,
               fontWeight: FontWeight.w400,
             )),
-        Text(game.gameName.substring(3, 4),
+        Text(gameName.substring(3, 4),
             style: TextStyle(
               fontSize: 64,
               height: 1,
@@ -94,7 +101,7 @@ class NextGame extends StatelessWidget {
             ))
       ]);
     } else {
-      gameText = Text(game.gameName,
+      gameText = Text(gameName,
           style: TextStyle(
             letterSpacing: -1.75,
             fontSize: 64,
@@ -105,9 +112,12 @@ class NextGame extends StatelessWidget {
 
     return GestureDetector(
       onTap: () {
+        final scope = context.read<TournamentScope>();
         Navigator.push(context, MaterialPageRoute(builder: (context) {
           return GameScreen(
             game: game,
+            tournament: scope.tournament,
+            division: scope.division,
           );
         }));
       },
@@ -140,7 +150,7 @@ class NextGame extends StatelessWidget {
               children: [
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: game.redAlliancePreview!.map((e) {
+                  children: (game.redAlliancePreview ?? []).map((e) {
                     return Text(
                       e.teamNumber,
                       style: TextStyle(
@@ -151,7 +161,7 @@ class NextGame extends StatelessWidget {
                 ),
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
-                  children: game.blueAlliancePreview!.map((e) {
+                  children: (game.blueAlliancePreview ?? []).map((e) {
                     return Text(
                       e.teamNumber,
                       style: TextStyle(
@@ -189,7 +199,7 @@ class NextGame extends StatelessWidget {
                     Align(
                     alignment: Alignment.centerRight,
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.end, 
+                      crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         Text(
                           "$gamesLeft",
@@ -202,7 +212,7 @@ class NextGame extends StatelessWidget {
                           "Matches Remaining",
                           style: TextStyle(fontSize: 16),
                           textAlign: TextAlign.right,
-                        ),  
+                        ),
                       ])
                     ),
                   ],

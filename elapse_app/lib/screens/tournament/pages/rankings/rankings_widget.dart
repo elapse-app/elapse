@@ -1,12 +1,11 @@
-import 'package:elapse_app/classes/Tournament/division.dart';
-import 'package:elapse_app/classes/Tournament/tournament.dart';
 import 'package:elapse_app/classes/Tournament/tstats.dart';
-import 'package:elapse_app/main.dart';
+import 'package:elapse_app/providers/tournament_scope.dart';
 import 'package:elapse_app/screens/team_screen/team_screen.dart';
 import 'package:elapse_app/screens/tournament/pages/rankings/tournament_stats_page.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
-import '../../../../classes/Team/vdaStats.dart';
+import '../../../../classes/Team/vexDexStats.dart';
 import '../../../../classes/Team/world_skills.dart';
 import '../../../../classes/Tournament/tskills.dart';
 
@@ -17,11 +16,12 @@ class RankingsWidget extends StatelessWidget {
     required this.teamNumber,
     required this.teamName,
     required this.allianceColor,
+    required this.stats,
     this.rank,
     this.sort = "Rank",
     this.skills,
     this.worldSkills,
-    this.vda,
+    this.vexDex,
   });
 
   final int teamID;
@@ -29,19 +29,14 @@ class RankingsWidget extends StatelessWidget {
   final String teamName;
   final int? rank;
   final Color allianceColor;
+  final TeamStats stats;
   final String sort;
   final TournamentSkills? skills;
   final WorldSkillsStats? worldSkills;
-  final VDAStats? vda;
+  final VexDexStats? vexDex;
 
   @override
   Widget build(BuildContext context) {
-    Tournament tournament = loadTournament(prefs.getString("recently-opened-tournament"));
-
-    int divisionIndex = getTeamDivisionIndex(tournament.divisions, teamID);
-
-    Map<int, TeamStats> rankings = tournament.divisions[divisionIndex].teamStats!;
-    TeamStats stats = rankings[teamID]!;
 
     String val1 = "${stats.wins}-${stats.losses}-${stats.ties}",
         val2 = "${stats.wp} WP",
@@ -84,15 +79,25 @@ class RankingsWidget extends StatelessWidget {
         break;
       case "TrueSkill":
         val1 = "${stats.wins}-${stats.losses}-${stats.ties}";
-        val2 = "${stats.wp} WP";
-        val3 = vda != null ? "Rank ${vda?.trueSkillGlobalRank}" : "N/A";
-        val4 = vda != null ? "${vda?.trueSkill}" : "N/A";
+        val2 = vexDex != null ? "${vexDex!.ccwmAvg.toStringAsFixed(1)} CCWM" : "N/A";
+        val3 = vexDex != null ? "Rank ${vexDex?.trueSkillGlobalRank}" : "N/A";
+        val4 = vexDex != null ? vexDex!.trueSkill.toStringAsFixed(1) : "N/A";
         break;
     }
 
     return GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => tournamentStatsPage(context, teamID, teamNumber, teamName),
+        onTap: () {
+          final scope = context.read<TournamentScope>();
+          tournamentStatsPage(
+            context,
+            teamID: teamID,
+            teamNumber: teamNumber,
+            teamName: teamName,
+            tournament: scope.tournament,
+            division: scope.division,
+          );
+        },
         child: SizedBox(
             height: 72,
             child: Flex(
@@ -142,14 +147,26 @@ class RankingsWidget extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(val1,
-                            style: const TextStyle(
-                              fontSize: 16,
-                            )),
-                        Text(val2,
-                            style: const TextStyle(
-                              fontSize: 16,
-                            )),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(val1,
+                              maxLines: 1,
+                              softWrap: false,
+                              style: const TextStyle(
+                                fontSize: 16,
+                              )),
+                        ),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(val2,
+                              maxLines: 1,
+                              softWrap: false,
+                              style: const TextStyle(
+                                fontSize: 16,
+                              )),
+                        ),
                       ],
                     ),
                   ),
@@ -170,16 +187,28 @@ class RankingsWidget extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        Text(val3,
-                            textAlign: TextAlign.right,
-                            style: const TextStyle(
-                              fontSize: 16,
-                            )),
-                        Text(val4,
-                            textAlign: TextAlign.right,
-                            style: const TextStyle(
-                              fontSize: 16,
-                            )),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerRight,
+                          child: Text(val3,
+                              textAlign: TextAlign.right,
+                              maxLines: 1,
+                              softWrap: false,
+                              style: const TextStyle(
+                                fontSize: 16,
+                              )),
+                        ),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerRight,
+                          child: Text(val4,
+                              textAlign: TextAlign.right,
+                              maxLines: 1,
+                              softWrap: false,
+                              style: const TextStyle(
+                                fontSize: 16,
+                              )),
+                        ),
                       ],
                     ),
                   )
