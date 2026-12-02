@@ -61,6 +61,9 @@ class JsonFileCache {
     }
   }
 
+  /// Deletes every entry.
+  static Future<void> clear() => deleteWhere((_) => true);
+
   static Future<void> write(String key, Map<String, dynamic> meta, String body) async {
     try {
       final file = await _file(key);

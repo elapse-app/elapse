@@ -2,8 +2,25 @@ import 'package:elapse_app/classes/Tournament/tournament.dart';
 import 'package:elapse_app/classes/Tournament/award.dart';
 import 'package:elapse_app/classes/Tournament/tskills.dart';
 import 'package:elapse_app/classes/Tournament/tstats.dart';
+import 'package:elapse_app/classes/Team/vexDexStats.dart';
+import 'package:elapse_app/classes/Team/world_skills.dart';
+import 'package:elapse_app/database/database_helper.dart';
+import 'package:elapse_app/database/json_file_cache.dart';
 import 'package:elapse_app/database/tournament_repository.dart';
 import 'package:flutter/foundation.dart';
+
+/// Deletes all cached API data: tournaments in SQLite, the JSON file cache
+/// (world skills, VexDex leaderboards) and their in-memory copies. Run before
+/// onboarding, when no screen is using the caches. User settings in
+/// SharedPreferences are left alone.
+Future<void> clearAllCaches() async {
+  clearWorldSkillsMemory();
+  clearVexDexMemory();
+  await Future.wait([
+    DatabaseHelper().clearAllData(),
+    JsonFileCache.clear(),
+  ]);
+}
 
 /// Result of a tournament fetch operation.
 /// Always contains information about the data source and any errors.

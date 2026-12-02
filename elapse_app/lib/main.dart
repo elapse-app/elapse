@@ -26,6 +26,7 @@ import 'firebase_options.dart';
 import 'package:firebase_remote_config/firebase_remote_config.dart';
 import 'package:elapse_app/classes/Miscellaneous/remote_config.dart';
 import 'package:elapse_app/classes/Filters/season.dart';
+import 'package:elapse_app/database/cache_manager.dart';
 import 'package:elapse_app/database/database_helper.dart';
 
 final GlobalKey<SetupGateState> setupGateKey = GlobalKey<SetupGateState>();
@@ -75,6 +76,19 @@ void main() async {
 
   // Initialize SQLite database for tournament caching
   await DatabaseHelper().database;
+
+  appInfo = await PackageInfo.fromPlatform();
+
+  // Clear cached API data when the app version changes, since a cache written
+  // by another version may not match this version's models, and before
+  // onboarding, since caches can outlive setup through an Android backup
+  // restore or an unfinished onboarding. Only caches are cleared: settings and
+  // the signed-in account are kept.
+  final cacheVersion = "${appInfo.version}+${appInfo.buildNumber}";
+  if (!(prefs.getBool("isSetUp") ?? false) || prefs.getString("cacheAppVersion") != cacheVersion) {
+    await clearAllCaches();
+    await prefs.setString("cacheAppVersion", cacheVersion);
+  }
 
   // Tournament data is now loaded directly from SQLite by each screen
   // No in-memory cache restoration needed - screens use getTournamentFromCache(tournamentId)
@@ -145,17 +159,6 @@ class MyApp extends StatefulWidget {
 }
 
 class MyAppState extends State<MyApp> {
-  @override
-  void initState() {
-    super.initState();
-    _initPackageInfo();
-  }
-
-  void _initPackageInfo() async {
-    final info = await PackageInfo.fromPlatform();
-    appInfo = info;
-  }
-
   @override
   Widget build(BuildContext context) {
     return Consumer2<ColorProvider, TournamentModeProvider>(
@@ -289,9 +292,11 @@ class SetupGateState extends State<SetupGate> {
         _lastTournamentMode = isTournamentMode;
         _rebuildScreens();
       } else {
-        // Signed out or deleted: start the next setup on fresh screens.
+        // Signed out or deleted: start the next setup on fresh screens and
+        // clean caches.
         _screens = [];
         selectedIndex = 0;
+        clearAllCaches();
       }
     });
   }

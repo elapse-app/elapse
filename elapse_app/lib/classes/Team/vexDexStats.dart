@@ -294,6 +294,9 @@ final Map<int, _CachedLeaderboard> _leaderboardMemory = {};
 final Map<int, Future<List<VexDexStats>>> _leaderboardInFlight = {};
 final Map<int, Future<_CachedLeaderboard?>> _leaderboardDiskReads = {};
 
+/// Drops the in-memory copies. The disk copies are cleared separately.
+void clearVexDexMemory() => _leaderboardMemory.clear();
+
 String _leaderboardCacheKey(int seasonId) => "vexdex_lb_$seasonId";
 
 void _rememberLeaderboard(int seasonId, _CachedLeaderboard entry) {

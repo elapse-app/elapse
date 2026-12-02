@@ -15,6 +15,7 @@ import 'package:collection/collection.dart';
 import '../../classes/Groups/teamGroup.dart';
 import '../../classes/Team/teamPreview.dart';
 import '../../classes/Tournament/tournament.dart';
+import '../../database/cache_manager.dart';
 import '../../main.dart';
 import '../../setup/signup/create_account.dart';
 import '../../setup/signup/login_page.dart';
@@ -835,6 +836,53 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           child: Text("Send Feedback",
                               style: TextStyle(
                                   fontSize: 18, fontWeight: FontWeight.w400)),
+                        ),
+                      ),
+                    ),
+                    Divider(
+                      color: Theme.of(context).colorScheme.surfaceDim,
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 9),
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.translucent,
+                        onTap: () {
+                          showDialog(
+                              context: context,
+                              builder: (dialogContext) {
+                                return AlertDialog(
+                                  title: const Text("Clear cache"),
+                                  content: const Text(
+                                      "Are you sure you want to clear the cache? Tournaments and rankings will be downloaded again."),
+                                  contentPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
+                                  actions: [
+                                    TextButton(
+                                      child: Text("Cancel",
+                                          style: TextStyle(color: Theme.of(context).colorScheme.secondary)),
+                                      onPressed: () => Navigator.pop(dialogContext),
+                                    ),
+                                    TextButton(
+                                        child: Text("Clear",
+                                            style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                                        onPressed: () {
+                                          Navigator.pop(dialogContext);
+                                          clearAllCaches();
+                                        })
+                                  ],
+                                  actionsPadding: const EdgeInsets.only(bottom: 8, right: 16),
+                                  shape: RoundedRectangleBorder(
+                                      side: BorderSide(color: Theme.of(context).colorScheme.primary),
+                                      borderRadius: BorderRadius.circular(18)),
+                                );
+                              });
+                        },
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: Text("Clear Cache",
+                              style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w400,
+                                  color: Theme.of(context).colorScheme.error)),
                         ),
                       ),
                     ),

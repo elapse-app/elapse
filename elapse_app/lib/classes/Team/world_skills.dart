@@ -79,6 +79,9 @@ class _CachedWorldSkills {
 
 final Map<String, _CachedWorldSkills> _worldSkillsMemory = {};
 final Map<String, Future<List<WorldSkillsStats>>> _worldSkillsInFlight = {};
+/// Drops the in-memory copies. The disk copies are cleared separately.
+void clearWorldSkillsMemory() => _worldSkillsMemory.clear();
+
 String _worldSkillsKey(int seasonID, GradeLevel grade) => "world_skills_${seasonID}_${grade.id}";
 
 /// The current season changes as events report. Past seasons are final.
